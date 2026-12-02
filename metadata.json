@@ -1,0 +1,8 @@
+{
+  "name": "Remix Time-Series Predictor: LLM, HQMM  \u0026 Helmholtz v7",
+  "description": "Análisis predictivo de series temporales con Yahoo Finance, tres vistas principales (Dashboard individual, Mi Cartera ordenable y Escáner de índices bursátiles globales), contraste empírico Time-LLM vs HQMM por MSE, teoría fractal e informes institucionales descargables en PDF.\n",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
