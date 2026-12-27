@@ -839,51 +839,56 @@ export class TemporalVaeEngine {
       },
     ];
 
-    // Compute Test Window predictions (Holdout)
+    // Compute Test Window predictions (Holdout) via strict out-of-sample multi-step rollout
+    // starting exclusively from trainPrices (zero look-ahead bias into testPrices)
     const testPredictions: number[] = [];
-    const testStartIndex = fullPrices.length - testSize;
+    const safeTrainPrices =
+      trainPrices.length > 0
+        ? trainPrices
+        : fullPrices.slice(0, Math.max(1, fullPrices.length - testSize));
+    const trainTail = safeTrainPrices.slice(-(this.windowSize + 1));
+    const trainLastPrice = safeTrainPrices[safeTrainPrices.length - 1] || basePrice;
+    const testRunningSlice = [...trainTail];
+    while (testRunningSlice.length < this.windowSize + 1) {
+      testRunningSlice.unshift(testRunningSlice[0] || trainLastPrice);
+    }
 
-    for (let t = testStartIndex; t < fullPrices.length; t++) {
-      const windowPrices = fullPrices.slice(Math.max(0, t - this.windowSize), t + 1);
-      if (windowPrices.length < 2) {
-        testPredictions.push(fullPrices[t - 1] || basePrice);
-        continue;
-      }
-
-      const lastP = fullPrices[t - 1] || basePrice;
+    let testCurrentPrice = trainLastPrice;
+    for (let step = 0; step < testSize; step++) {
       const returns: number[] = [];
-      for (let i = 1; i < windowPrices.length; i++) {
-        const pPrev = Math.max(0.0001, windowPrices[i - 1]);
-        const pCurr = Math.max(0.0001, windowPrices[i]);
+      for (let i = 1; i < testRunningSlice.length; i++) {
+        const pPrev = Math.max(0.0001, testRunningSlice[i - 1]);
+        const pCurr = Math.max(0.0001, testRunningSlice[i]);
         returns.push(Math.log(pCurr / pPrev));
-      }
-
-      while (returns.length < this.windowSize) {
-        returns.unshift(0);
       }
 
       let sum = 0;
       for (const r of returns) sum += r;
-      const m = sum / returns.length;
+      const m = sum / Math.max(1, returns.length);
       let vSum = 0;
       for (const r of returns) vSum += Math.pow(r - m, 2);
-      const s = Math.max(0.002, Math.sqrt(vSum / returns.length));
+      const s = Math.max(0.002, Math.sqrt(vSum / Math.max(1, returns.length)));
 
       const normX = returns.map((r) => (r - m) / s);
-      const { mu, logvar, std } = this.encode(normX);
+      const { mu, std } = this.encode(normX);
       const { z } = this.reparameterize(mu, std, true);
       const { recon } = this.decode(z);
 
-      // Reconstructed 1-day normalized return
+      // Reconstructed 1-day normalized return from out-of-sample rolled window
       const projectedNormReturn = recon[recon.length - 1] || 0;
       const projectedReturn = projectedNormReturn * s + m;
 
-      // Microstructural mean-reversion dampening from z3
-      const meanRevForce = -0.05 * (mu[2] || 0) * s;
-      const combinedReturn = Math.max(-0.04, Math.min(0.04, projectedReturn + meanRevForce));
+      // Microstructural mean-reversion & trend adjustment consistent with future rollout
+      const meanRevForce = -0.03 * (mu[2] || 0) * s;
+      const trendBoost = 0.02 * (mu[0] || 0) * s;
+      const combinedReturn = Math.max(-0.035, Math.min(0.035, projectedReturn + meanRevForce + trendBoost));
 
-      const predPrice = lastP * Math.exp(combinedReturn);
+      const predPrice = testCurrentPrice * Math.exp(combinedReturn);
       testPredictions.push(Number(predPrice.toFixed(2)));
+
+      testRunningSlice.shift();
+      testRunningSlice.push(predPrice);
+      testCurrentPrice = predPrice;
     }
 
     // Compute Multi-step Future Predictions via Latent State Rollout & Monte Carlo

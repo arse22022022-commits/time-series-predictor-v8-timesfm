@@ -810,6 +810,7 @@ export default function App() {
                       hqmmMetrics={forecastData.metrics.hqmm}
                       helmholtzMetrics={forecastData.metrics.helmholtz}
                       timesfmMetrics={forecastData.metrics.timesfm}
+                      timesfmMode={forecastData.metrics.timesfmMode}
                       ensembleMetrics={forecastData.metrics.ensemble}
                       ensembleWeightLLM={forecastData.metrics.ensembleWeightLLM}
                       ensembleWeightHQMM={forecastData.metrics.ensembleWeightHQMM}

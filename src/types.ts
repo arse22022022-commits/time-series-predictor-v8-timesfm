@@ -412,6 +412,7 @@ export interface ForecastResult {
     vae?: ModelMetrics;
     helmholtz?: ModelMetrics;
     timesfm?: ModelMetrics;
+    timesfmMode?: 'close_only' | 'close+vol+rng';
     ensemble?: ModelMetrics;
     ensembleWeightLLM?: number;
     ensembleWeightHQMM?: number;

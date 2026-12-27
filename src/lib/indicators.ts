@@ -56,6 +56,9 @@ export function formatCurrency(value?: number | null, currency = 'USD'): string 
     USD: '$',
     EUR: '€',
     GBP: '£',
+    GBp: '£',
+    GBX: '£',
+    GBx: '£',
     JPY: '¥',
   };
   const sym = symbolMap[currency] || '$';

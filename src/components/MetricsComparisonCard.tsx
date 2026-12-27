@@ -44,6 +44,7 @@ interface MetricsComparisonCardProps {
   hqmmMetrics: ModelMetrics;
   helmholtzMetrics?: ModelMetrics;
   timesfmMetrics?: ModelMetrics;
+  timesfmMode?: 'close_only' | 'close+vol+rng';
   ensembleMetrics?: ModelMetrics;
   ensembleWeightLLM?: number;
   ensembleWeightHQMM?: number;
@@ -67,6 +68,7 @@ export const MetricsComparisonCard: React.FC<MetricsComparisonCardProps> = ({
   hqmmMetrics,
   helmholtzMetrics,
   timesfmMetrics,
+  timesfmMode,
   ensembleMetrics,
   ensembleWeightLLM,
   ensembleWeightHQMM,
@@ -348,7 +350,7 @@ export const MetricsComparisonCard: React.FC<MetricsComparisonCardProps> = ({
             </div>
             <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2">
               <div className="text-[10px] text-slate-400 uppercase">RMSE</div>
-              <div className="text-sm font-bold text-white mt-0.5 tabular-nums">{currency === 'EUR' ? '€' : '$'}{llmMetrics.rmse}</div>
+              <div className="text-sm font-bold text-white mt-0.5 tabular-nums">{currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '$'}{llmMetrics.rmse}</div>
             </div>
             <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2">
               <div className="text-[10px] text-slate-400 uppercase">MAPE</div>
@@ -388,7 +390,7 @@ export const MetricsComparisonCard: React.FC<MetricsComparisonCardProps> = ({
             </div>
             <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2">
               <div className="text-[10px] text-slate-400 uppercase">RMSE</div>
-              <div className="text-sm font-bold text-white mt-0.5 tabular-nums">{currency === 'EUR' ? '€' : '$'}{hqmmMetrics.rmse}</div>
+              <div className="text-sm font-bold text-white mt-0.5 tabular-nums">{currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '$'}{hqmmMetrics.rmse}</div>
             </div>
             <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2">
               <div className="text-[10px] text-slate-400 uppercase">MAPE</div>
@@ -431,7 +433,7 @@ export const MetricsComparisonCard: React.FC<MetricsComparisonCardProps> = ({
             <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2">
               <div className="text-[10px] text-slate-400 uppercase">RMSE</div>
               <div className="text-sm font-bold text-white mt-0.5 tabular-nums">
-                {currency === 'EUR' ? '€' : '$'}{helmholtzMetrics ? helmholtzMetrics.rmse : '-'}
+                {currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '$'}{helmholtzMetrics ? helmholtzMetrics.rmse : '-'}
               </div>
             </div>
             <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2">
@@ -457,8 +459,11 @@ export const MetricsComparisonCard: React.FC<MetricsComparisonCardProps> = ({
                 <span className="h-2.5 w-2.5 rounded-full bg-rose-400 inline-block" />
                 <h4 className="text-sm font-bold text-white font-mono">TimesFM 3.0</h4>
               </div>
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30">
-                Google PyTorch
+              <span
+                className="inline-flex items-center gap-1 text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                title="Auto-seleccionado en backtest holdout entre solo precio y precio + volumen + rango intradía"
+              >
+                {timesfmMode === 'close+vol+rng' ? 'Auto: Precio+Vol+Rng' : 'Auto: Solo Precio'}
               </span>
             </div>
 
@@ -472,7 +477,7 @@ export const MetricsComparisonCard: React.FC<MetricsComparisonCardProps> = ({
               <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2">
                 <div className="text-[10px] text-slate-400 uppercase">RMSE</div>
                 <div className="text-sm font-bold text-white mt-0.5 tabular-nums">
-                  {currency === 'EUR' ? '€' : '$'}{timesfmMetrics.rmse}
+                  {currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '$'}{timesfmMetrics.rmse}
                 </div>
               </div>
               <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2">

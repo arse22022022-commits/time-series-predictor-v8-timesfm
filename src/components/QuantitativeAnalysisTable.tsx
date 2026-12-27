@@ -1451,7 +1451,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                               {tradeDetail?.entryDate && isBought && (
                                 <span
                                   className="text-[11px] font-mono text-slate-400 flex items-center gap-1 pl-0.5 cursor-help"
-                                  title={`Entrada en cartera el ${tradeDetail.entryDate} a ${tradeDetail.entryPrice ? `${item.currency === 'EUR' ? '€' : '$'}${tradeDetail.entryPrice.toFixed(2)}` : ''}`}
+                                  title={`Entrada en cartera el ${tradeDetail.entryDate} a ${tradeDetail.entryPrice ? `${item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}${tradeDetail.entryPrice.toFixed(2)}` : ''}`}
                                 >
                                   Ent: <strong className="text-slate-200 font-semibold">{tradeDetail.entryDate}</strong>
                                 </span>
@@ -1463,7 +1463,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                           <td className="py-3 px-3 whitespace-nowrap">
                             <div className="flex flex-col gap-0.5">
                               <div className="flex items-center gap-1.5 font-bold font-mono text-sm sm:text-base text-slate-100">
-                                <span>{item.currency === 'EUR' ? '€' : '$'}{item.currentPrice.toFixed(2)}</span>
+                                <span>{item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}{item.currentPrice.toFixed(2)}</span>
                                 {item.isMarketOpen ? (
                                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" title="En Vivo" />
                                 ) : (
@@ -1505,7 +1505,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                                 }`}
                                 title={
                                   isBought
-                                    ? `Posición activa en cartera (COMPRADO): Señal ${item.actionSignal} (Confianza: ${item.confidenceScore}%). Mantener hacia objetivo TP ${item.currency === 'EUR' ? '€' : '$'}${item.takeProfit1} (+${item.takeProfit1Pct}%) con Stop Loss ${item.currency === 'EUR' ? '€' : '$'}${item.stopLoss} (-${item.stopLossPct}%).`
+                                    ? `Posición activa en cartera (COMPRADO): Señal ${item.actionSignal} (Confianza: ${item.confidenceScore}%). Mantener hacia objetivo TP ${item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}${item.takeProfit1} (+${item.takeProfit1Pct}%) con Stop Loss ${item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}${item.stopLoss} (-${item.stopLossPct}%).`
                                     : `Cartera en liquidez (VENDIDO): Señal para nueva entrada: ${item.actionSignal} (Confianza: ${item.confidenceScore}%).`
                                 }
                               >
@@ -1583,12 +1583,12 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                                 <div className="flex flex-col gap-1">
                                   <div className="flex items-center justify-between gap-1.5">
                                     <span className="text-emerald-400 font-bold" title={`Take Profit: +${item.takeProfit1Pct}%`}>
-                                      TP: {item.currency === 'EUR' ? '€' : '$'}{item.takeProfit1} <span className="text-[10px] text-emerald-400/90">(+{item.takeProfit1Pct}%)</span>
+                                      TP: {item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}{item.takeProfit1} <span className="text-[10px] text-emerald-400/90">(+{item.takeProfit1Pct}%)</span>
                                     </span>
                                   </div>
                                   <div className="flex items-center justify-between gap-1.5">
                                     <span className="text-rose-400 font-bold" title={`Stop Loss: -${item.stopLossPct}%`}>
-                                      SL: {item.currency === 'EUR' ? '€' : '$'}{item.stopLoss} <span className="text-[10px] text-rose-400/90">(-{item.stopLossPct}%)</span>
+                                      SL: {item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}{item.stopLoss} <span className="text-[10px] text-rose-400/90">(-{item.stopLossPct}%)</span>
                                     </span>
                                   </div>
                                   <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/80 text-xs mt-0.5">
@@ -1709,7 +1709,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                           <td className="py-3 px-3 whitespace-nowrap">
                             <div className="flex flex-col">
                               <span className="text-sm sm:text-base font-bold font-mono text-slate-100">
-                                {item.currency === 'EUR' ? '€' : '$'}{item.currentPrice.toFixed(2)}
+                                {item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}{item.currentPrice.toFixed(2)}
                               </span>
                               <span className={`text-xs font-mono font-bold ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
                                 {isPositive ? '+' : ''}{item.changePercent.toFixed(2)}%
@@ -1730,7 +1730,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                               return (
                                 <div className="flex flex-col">
                                   <span className="font-bold text-cyan-300 text-xs sm:text-sm font-mono">
-                                    N = {nVal !== undefined ? `${item.currency === 'EUR' ? '€' : '$'}${nVal.toFixed(2)}` : '—'}
+                                    N = {nVal !== undefined ? `${item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}${nVal.toFixed(2)}` : '—'}
                                   </span>
                                   <span className="text-[11px] text-slate-300 font-mono">
                                     {nPct !== undefined ? `${nPct.toFixed(1)}% cotiz.` : '—'}
@@ -1763,7 +1763,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                                 <div className="flex flex-col text-xs text-slate-300">
                                   <span>Dentro de Canal</span>
                                   {tm?.donchian20High ? (
-                                    <span className="text-slate-400 text-[11px] font-mono">Máx: {item.currency === 'EUR' ? '€' : '$'}{tm.donchian20High.toFixed(2)}</span>
+                                    <span className="text-slate-400 text-[11px] font-mono">Máx: {item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}{tm.donchian20High.toFixed(2)}</span>
                                   ) : null}
                                 </div>
                               );
@@ -1792,7 +1792,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                                 <div className="flex flex-col text-xs text-slate-300">
                                   <span>En Rango 55d</span>
                                   {tm?.donchian55High ? (
-                                    <span className="text-slate-400 text-[11px] font-mono">Máx: {item.currency === 'EUR' ? '€' : '$'}{tm.donchian55High.toFixed(2)}</span>
+                                    <span className="text-slate-400 text-[11px] font-mono">Máx: {item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}{tm.donchian55High.toFixed(2)}</span>
                                   ) : null}
                                 </div>
                               );
@@ -1839,7 +1839,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                               return (
                                 <div className="flex flex-col">
                                   <span className="font-bold text-rose-300 font-mono text-xs sm:text-sm">
-                                    {item.currency === 'EUR' ? '€' : '$'}{sl2N.toFixed(2)}
+                                    {item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}{sl2N.toFixed(2)}
                                   </span>
                                   <span className="text-[11px] text-rose-400 font-mono font-semibold">
                                     -{(nPct * 2).toFixed(1)}% (-2N)
@@ -1861,7 +1861,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                                     {shares} acc.
                                   </span>
                                   <span className="text-[11px] text-slate-300 font-mono">
-                                    {item.currency === 'EUR' ? '€' : '$'}{unitVal.toFixed(0)} (Riesgo: 1%)
+                                    {item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}{unitVal.toFixed(0)} (Riesgo: 1%)
                                   </span>
                                 </div>
                               );
@@ -1966,7 +1966,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                           <td className="py-3 px-3 whitespace-nowrap">
                             <div className="flex flex-col">
                               <span className="text-sm sm:text-base font-bold font-mono text-slate-100">
-                                {item.currency === 'EUR' ? '€' : '$'}{item.currentPrice.toFixed(2)}
+                                {item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}{item.currentPrice.toFixed(2)}
                               </span>
                               <span className={`text-xs font-mono font-bold ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
                                 {isPositive ? '+' : ''}{item.changePercent.toFixed(2)}%
@@ -2080,7 +2080,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                               return (
                                 <div className="flex flex-col">
                                   <span className="font-bold text-rose-300 font-mono text-xs sm:text-sm">
-                                    {item.currency === 'EUR' ? '€' : '$'}{trailingStop.toFixed(2)}
+                                    {item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}{trailingStop.toFixed(2)}
                                   </span>
                                   <span className="text-[11px] text-slate-400 font-mono">
                                     -{distPct}% (Trailing 2N)
@@ -2218,7 +2218,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                           {tradeDetail?.entryDate && isBought && (
                             <span
                               className="text-[11px] font-mono text-slate-300 flex items-center gap-1 pl-0.5 cursor-help"
-                              title={`Entrada en cartera el ${tradeDetail.entryDate} a ${tradeDetail.entryPrice ? `${item.currency === 'EUR' ? '€' : '$'}${tradeDetail.entryPrice.toFixed(2)}` : ''}`}
+                              title={`Entrada en cartera el ${tradeDetail.entryDate} a ${tradeDetail.entryPrice ? `${item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}${tradeDetail.entryPrice.toFixed(2)}` : ''}`}
                             >
                               Entrada: <strong className="text-slate-200 font-semibold">{tradeDetail.entryDate}</strong>
                             </span>
@@ -2231,7 +2231,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                         <div className="flex flex-col">
                           <div className="flex items-center gap-1.5">
                             <span className="text-sm sm:text-base font-bold font-mono text-slate-100">
-                              {item.currency === 'EUR' ? '€' : '$'}
+                              {item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}
                               {item.currentPrice.toLocaleString(undefined, {
                                 minimumFractionDigits: 2,
                                 maximumFractionDigits: 2,
@@ -2252,7 +2252,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                           {item.dayLow != null && item.dayHigh != null ? (
                             <span
                               className="text-[11px] font-mono text-slate-300"
-                              title={`Rango Sesión: Mín ${item.currency === 'EUR' ? '€' : '$'}${item.dayLow.toFixed(2)} - Máx ${item.currency === 'EUR' ? '€' : '$'}${item.dayHigh.toFixed(2)}`}
+                              title={`Rango Sesión: Mín ${item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}${item.dayLow.toFixed(2)} - Máx ${item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}${item.dayHigh.toFixed(2)}`}
                             >
                               {item.dayLow.toFixed(2)} - {item.dayHigh.toFixed(2)}
                             </span>
@@ -2398,7 +2398,7 @@ export const QuantitativeAnalysisTable: React.FC<QuantitativeAnalysisTableProps>
                           }`}
                           title={
                             isBought
-                              ? `Posición activa en cartera (COMPRADO): Señal ${item.actionSignal} (Confianza: ${item.confidenceScore}%). Mantener hacia objetivo TP ${item.currency === 'EUR' ? '€' : '$'}${item.takeProfit1} (+${item.takeProfit1Pct}%) con Stop Loss ${item.currency === 'EUR' ? '€' : '$'}${item.stopLoss} (-${item.stopLossPct}%).`
+                              ? `Posición activa en cartera (COMPRADO): Señal ${item.actionSignal} (Confianza: ${item.confidenceScore}%). Mantener hacia objetivo TP ${item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}${item.takeProfit1} (+${item.takeProfit1Pct}%) con Stop Loss ${item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '$'}${item.stopLoss} (-${item.stopLossPct}%).`
                               : `Cartera en liquidez (VENDIDO): Señal para nueva entrada: ${item.actionSignal} (Confianza: ${item.confidenceScore}%).`
                           }
                         >

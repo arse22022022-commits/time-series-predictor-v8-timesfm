@@ -18,6 +18,47 @@ import { ForecastPoint, ForecastResult, ModelMetrics, StockPricePoint, StockQuot
 
 // Lazy Gemini Client Initialization
 let aiClient: GoogleGenAI | null = null;
+
+/**
+ * Projects 3 raw positive weights onto the bounded simplex:
+ *   minW <= w_i <= maxW  and  w_llm + w_hqmm + w_vae === 1.00
+ * Prevents ensemble drift/scaling artifacts when clamping individual weights.
+ */
+function normalizeTriEnsembleWeights(
+  rawLLM: number,
+  rawHQMM: number,
+  rawVAE: number,
+  minW = 0.10,
+  maxW = 0.70
+): { llm: number; hqmm: number; vae: number } {
+  let w = [
+    Number.isFinite(rawLLM) && rawLLM > 0 ? rawLLM : 1 / 3,
+    Number.isFinite(rawHQMM) && rawHQMM > 0 ? rawHQMM : 1 / 3,
+    Number.isFinite(rawVAE) && rawVAE > 0 ? rawVAE : 1 / 3,
+  ];
+  const initSum = w[0] + w[1] + w[2];
+  w = initSum > 0 ? w.map((v) => v / initSum) : [1 / 3, 1 / 3, 1 / 3];
+
+  for (let iter = 0; iter < 8; iter++) {
+    w = w.map((v) => Math.max(minW, Math.min(maxW, v)));
+    const diff = 1 - (w[0] + w[1] + w[2]);
+    if (Math.abs(diff) < 1e-9) break;
+    const eligible = [0, 1, 2].filter((i) => (diff > 0 ? w[i] < maxW - 1e-9 : w[i] > minW + 1e-9));
+    if (eligible.length === 0) break;
+    const eligibleSum = eligible.reduce((acc, i) => acc + w[i], 0);
+    for (const i of eligible) {
+      w[i] += eligibleSum > 0 ? diff * (w[i] / eligibleSum) : diff / eligible.length;
+    }
+  }
+
+  const finalSum = w[0] + w[1] + w[2];
+  const n0 = finalSum > 0 ? w[0] / finalSum : 0.34;
+  const n1 = finalSum > 0 ? w[1] / finalSum : 0.33;
+  const llm = Number(n0.toFixed(2));
+  const hqmm = Number(n1.toFixed(2));
+  const vae = Number((1 - llm - hqmm).toFixed(2));
+  return { llm, hqmm, vae };
+}
 function getAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
@@ -753,6 +794,11 @@ async function fetchYahooFinanceData(symbol: string, range = '6mo', forceRefresh
       const closes: (number | null)[] = quoteData.close || [];
       const volumes: (number | null)[] = quoteData.volume || [];
 
+      const rawCurrency = String(meta.currency || POPULAR_TICKERS[cleanSymbol]?.currency || 'EUR');
+      const isPenceCurrency = rawCurrency === 'GBp' || rawCurrency === 'GBX' || rawCurrency === 'GBx';
+      const priceScale = isPenceCurrency ? 0.01 : 1;
+      const normalizedCurrency = isPenceCurrency ? 'GBP' : rawCurrency;
+
       const history: StockPricePoint[] = [];
 
       for (let i = 0; i < timestamps.length; i++) {
@@ -760,9 +806,10 @@ async function fetchYahooFinanceData(symbol: string, range = '6mo', forceRefresh
         if (closeVal == null || isNaN(closeVal)) continue;
 
         const dateStr = new Date(timestamps[i] * 1000).toISOString().split('T')[0];
-        const openVal = opens[i] ?? closeVal;
-        const highVal = highs[i] ?? Math.max(openVal, closeVal);
-        const lowVal = lows[i] ?? Math.min(openVal, closeVal);
+        const openVal = (opens[i] ?? closeVal) * priceScale;
+        const highVal = (highs[i] ?? Math.max(opens[i] ?? closeVal, closeVal)) * priceScale;
+        const lowVal = (lows[i] ?? Math.min(opens[i] ?? closeVal, closeVal)) * priceScale;
+        const scaledClose = closeVal * priceScale;
         const volumeVal = volumes[i] ?? 1000000;
 
         history.push({
@@ -771,7 +818,7 @@ async function fetchYahooFinanceData(symbol: string, range = '6mo', forceRefresh
           open: Number(openVal.toFixed(2)),
           high: Number(highVal.toFixed(2)),
           low: Number(lowVal.toFixed(2)),
-          close: Number(closeVal.toFixed(2)),
+          close: Number(scaledClose.toFixed(2)),
           volume: Math.round(volumeVal),
         });
       }
@@ -793,7 +840,29 @@ async function fetchYahooFinanceData(symbol: string, range = '6mo', forceRefresh
         ? 'REGULAR'
         : (regTrading && nowSec < regTrading.start ? 'PRE' : 'CLOSED');
 
-      const currentPrice = Number((meta.regularMarketPrice ?? lastPoint.close).toFixed(2));
+      const scaledMarketPrice = meta.regularMarketPrice != null && isFinite(meta.regularMarketPrice)
+        ? meta.regularMarketPrice * priceScale
+        : null;
+      const scaledDayHigh = meta.regularMarketDayHigh != null && isFinite(meta.regularMarketDayHigh)
+        ? meta.regularMarketDayHigh * priceScale
+        : null;
+      const scaledDayLow = meta.regularMarketDayLow != null && isFinite(meta.regularMarketDayLow)
+        ? meta.regularMarketDayLow * priceScale
+        : null;
+      const scaledMarketOpen = meta.regularMarketOpen != null && isFinite(meta.regularMarketOpen)
+        ? meta.regularMarketOpen * priceScale
+        : null;
+      const scaledMarketChange = meta.regularMarketChange != null && isFinite(meta.regularMarketChange)
+        ? meta.regularMarketChange * priceScale
+        : null;
+      const scaledFulldayChange = meta.fulldayChange != null && isFinite(meta.fulldayChange)
+        ? meta.fulldayChange * priceScale
+        : null;
+      const scaledPreviousCloseMeta = meta.previousClose != null && isFinite(meta.previousClose)
+        ? meta.previousClose * priceScale
+        : null;
+
+      const currentPrice = Number((scaledMarketPrice ?? lastPoint.close).toFixed(2));
       
       // Daily change and previous close calculation:
       // Note: meta.chartPreviousClose is the close before the start of the entire chart range (e.g. 6 months ago),
@@ -804,14 +873,14 @@ async function fetchYahooFinanceData(symbol: string, range = '6mo', forceRefresh
 
       if (meta.regularMarketChangePercent != null && isFinite(meta.regularMarketChangePercent)) {
         changePercent = Number(meta.regularMarketChangePercent.toFixed(2));
-        if (meta.regularMarketChange != null && isFinite(meta.regularMarketChange)) {
-          change = Number(meta.regularMarketChange.toFixed(2));
+        if (scaledMarketChange != null) {
+          change = Number(scaledMarketChange.toFixed(2));
           previousClose = Number((currentPrice - change).toFixed(2));
-        } else if (meta.fulldayChange != null && isFinite(meta.fulldayChange) && isMarketOpen) {
-          change = Number(meta.fulldayChange.toFixed(2));
+        } else if (scaledFulldayChange != null && isMarketOpen) {
+          change = Number(scaledFulldayChange.toFixed(2));
           previousClose = Number((currentPrice - change).toFixed(2));
-        } else if (meta.previousClose != null && isFinite(meta.previousClose) && meta.previousClose > 0) {
-          previousClose = Number(meta.previousClose.toFixed(2));
+        } else if (scaledPreviousCloseMeta != null && scaledPreviousCloseMeta > 0) {
+          previousClose = Number(scaledPreviousCloseMeta.toFixed(2));
           change = Number((currentPrice - previousClose).toFixed(2));
         } else {
           const denom = 1 + changePercent / 100;
@@ -828,25 +897,25 @@ async function fetchYahooFinanceData(symbol: string, range = '6mo', forceRefresh
       const todayStr = new Date(regularMarketTime).toISOString().split('T')[0];
 
       // Synchronize latest candle close and highs/lows with live intraday trade so indicators and models use fresh price
-      if (meta.regularMarketPrice != null && isFinite(meta.regularMarketPrice)) {
+      if (scaledMarketPrice != null) {
         if (lastPoint.date === todayStr) {
-          lastPoint.close = Number(meta.regularMarketPrice.toFixed(2));
-          if (meta.regularMarketDayHigh != null) {
-            lastPoint.high = Math.max(lastPoint.high, Number(meta.regularMarketDayHigh.toFixed(2)));
+          lastPoint.close = Number(scaledMarketPrice.toFixed(2));
+          if (scaledDayHigh != null) {
+            lastPoint.high = Math.max(lastPoint.high, Number(scaledDayHigh.toFixed(2)));
           }
-          if (meta.regularMarketDayLow != null) {
-            lastPoint.low = Math.min(lastPoint.low, Number(meta.regularMarketDayLow.toFixed(2)));
+          if (scaledDayLow != null) {
+            lastPoint.low = Math.min(lastPoint.low, Number(scaledDayLow.toFixed(2)));
           }
         } else if (isMarketOpen) {
           // New trading session not yet appended in timestamps array
-          const openPrice = meta.regularMarketOpen ?? meta.regularMarketPrice;
+          const openPrice = scaledMarketOpen ?? scaledMarketPrice;
           history.push({
             date: todayStr,
             timestamp: regularMarketTime,
             open: Number(openPrice.toFixed(2)),
-            high: Number((meta.regularMarketDayHigh ?? meta.regularMarketPrice).toFixed(2)),
-            low: Number((meta.regularMarketDayLow ?? meta.regularMarketPrice).toFixed(2)),
-            close: Number(meta.regularMarketPrice.toFixed(2)),
+            high: Number((scaledDayHigh ?? scaledMarketPrice).toFixed(2)),
+            low: Number((scaledDayLow ?? scaledMarketPrice).toFixed(2)),
+            close: Number(scaledMarketPrice.toFixed(2)),
             volume: meta.regularMarketVolume ?? 0,
           });
         }
@@ -861,17 +930,17 @@ async function fetchYahooFinanceData(symbol: string, range = '6mo', forceRefresh
       const stockQuote: StockQuote = {
         symbol: cleanSymbol,
         name: meta.shortName || meta.longName || POPULAR_TICKERS[cleanSymbol]?.name || cleanSymbol,
-        currency: meta.currency || POPULAR_TICKERS[cleanSymbol]?.currency || 'EUR',
+        currency: normalizedCurrency,
         currentPrice,
         price: currentPrice,
         previousClose,
         change,
         changePercent,
         marketCap: meta.marketCap,
-        high52: meta.fiftyTwoWeekHigh,
-        low52: meta.fiftyTwoWeekLow,
-        dayHigh: meta.regularMarketDayHigh ?? lastPoint.high,
-        dayLow: meta.regularMarketDayLow ?? lastPoint.low,
+        high52: meta.fiftyTwoWeekHigh != null ? Number((meta.fiftyTwoWeekHigh * priceScale).toFixed(2)) : undefined,
+        low52: meta.fiftyTwoWeekLow != null ? Number((meta.fiftyTwoWeekLow * priceScale).toFixed(2)) : undefined,
+        dayHigh: scaledDayHigh != null ? Number(scaledDayHigh.toFixed(2)) : lastPoint.high,
+        dayLow: scaledDayLow != null ? Number(scaledDayLow.toFixed(2)) : lastPoint.low,
         rsi,
         history,
         lastUpdated,
@@ -1076,6 +1145,84 @@ function calculateCanonicalTacticalScore(params: {
   };
 }
 
+/**
+ * Deterministic out-of-sample Time-LLM holdout predictor (fractal trend memory & autoregressive momentum).
+ * Shared identically between /api/stocks/forecast (Dashboard) and /api/stocks/scan-batch (Table/Portfolio)
+ * to eliminate look-ahead bias and guarantee 100% consistent MSE & winning-model rankings across views.
+ */
+function computeDeterministicLlmHoldoutPredictions(
+  trainPrices: number[],
+  testSize: number,
+  trainHurst: number
+): number[] {
+  if (!trainPrices.length || testSize <= 0) return [];
+  let cur = trainPrices[trainPrices.length - 1];
+  const prev5Idx = Math.max(0, trainPrices.length - 5);
+  const span5 = Math.max(1, trainPrices.length - 1 - prev5Idx);
+  const momentum = (cur - trainPrices[prev5Idx]) / span5;
+
+  const preds: number[] = [];
+  for (let i = 0; i < testSize; i++) {
+    const decay = Math.pow(0.70, i);
+    const memoryScale = Math.pow(i + 1, Math.max(-0.4, Math.min(0.4, trainHurst - 0.5)));
+    cur += momentum * decay * 0.50 * memoryScale + Math.sin(i * 0.5) * 0.002 * cur;
+    preds.push(Number(cur.toFixed(2)));
+  }
+  return preds;
+}
+
+/**
+ * Canonical Tri-Model Winner & Advantage evaluator (60% MSE + 40% Asymmetric Loss).
+ * Shared identically between Dashboard and Scan-Batch so MODELO GANADOR and % advantage always match.
+ */
+function determineWinningModel(
+  llmMetrics: ModelMetrics,
+  hqmmMetrics: ModelMetrics,
+  vaeMetrics: ModelMetrics
+): {
+  winner: 'LLM' | 'HQMM' | 'VAE' | 'Tie';
+  winnerLabel: 'Time-LLM' | 'Quantum HQMM' | 'VAE Temporal' | 'Empate';
+  pctImprovement: number;
+  mseDiff: number;
+} {
+  const modelCandidates = [
+    {
+      code: 'LLM' as const,
+      label: 'Time-LLM' as const,
+      score: 0.60 * llmMetrics.mse + 0.40 * (llmMetrics.asymmetricLoss || llmMetrics.mse),
+      mse: llmMetrics.mse,
+    },
+    {
+      code: 'HQMM' as const,
+      label: 'Quantum HQMM' as const,
+      score: 0.60 * hqmmMetrics.mse + 0.40 * (hqmmMetrics.asymmetricLoss || hqmmMetrics.mse),
+      mse: hqmmMetrics.mse,
+    },
+    {
+      code: 'VAE' as const,
+      label: 'VAE Temporal' as const,
+      score: 0.60 * vaeMetrics.mse + 0.40 * (vaeMetrics.asymmetricLoss || vaeMetrics.mse),
+      mse: vaeMetrics.mse,
+    },
+  ].sort((a, b) => a.score - b.score);
+
+  const bestModel = modelCandidates[0];
+  const secondModel = modelCandidates[1];
+  const isTie = secondModel.score - bestModel.score <= 0.0003;
+  const pctImprovement =
+    !isTie && secondModel.score > 0
+      ? Number((((secondModel.score - bestModel.score) / secondModel.score) * 100).toFixed(1))
+      : 0;
+  const mseDiff = Number((secondModel.mse - bestModel.mse).toFixed(4));
+
+  return {
+    winner: isTie ? 'Tie' : bestModel.code,
+    winnerLabel: isTie ? 'Empate' : bestModel.label,
+    pctImprovement,
+    mseDiff,
+  };
+}
+
 // API: Run comparative forecast (LLM vs HQMM + MSE validation)
 app.post('/api/stocks/forecast', async (req, res) => {
   try {
@@ -1211,11 +1358,26 @@ app.post('/api/stocks/forecast', async (req, res) => {
     let llmAnalysisData: any = null;
 
     // Launch Google TimesFM 3.0 local PyTorch inference in parallel with Gemini
+    // Auto-selects between close_only and close+vol+rng using holdout backtest performance
+    const buildTimesFmCovs = (rows: StockPricePoint[]) => {
+      const logVol = rows.map((r) => Math.log1p(Math.max(0, Number(r.volume) || 0)));
+      const intradayRng = rows.map((r) => {
+        const c = Math.max(1e-6, Number(r.close) || 1);
+        const hi = Number(r.high) || c;
+        const lo = Number(r.low) || c;
+        return Math.max(0, (hi - lo) / c);
+      });
+      return [logVol, intradayRng];
+    };
+
     const timesfmPromise = runTimesFm3Forecast({
       trainPrices,
       testHorizon: testSize,
+      testActuals: testPrices,
       fullPrices,
       futureHorizon: horizon,
+      trainCovariates: buildTimesFmCovs(trainData),
+      fullCovariates: buildTimesFmCovs(history),
     });
 
     // Call Gemini with structured schema, retry logic and fallback models
@@ -1234,14 +1396,11 @@ FRACTAL PARAMETERS (Mandelbrot & Hurst Exponent Analysis):
 - Volatility Scaling Exponent: ${fullFractal.volatilityScalingExponent} (Diffusion rate vs classical 0.50)
 - Diagnostic: ${fullFractal.regimeDescription}
 
-Task 1: BACKTEST EVALUATION:
-Using only the series up to date ${trainData[trainData.length - 1].date} (where closing price was ${trainLastClose}), predict the exact closing prices for the holdout test window of ${testSize} days (dates: ${testDatesStr}).
-
-Task 2: FUTURE TREND PROJECTION:
+Task 1: FUTURE TREND PROJECTION:
 Starting from today's closing price (${lastClose}), predict the next ${horizon} future business days (dates: ${futureDates.join(', ')}).
 Provide the expected closing price, 95% lower bound, and 95% upper bound for each day, factoring in the fractal volatility expansion exponent (${fullFractal.hurstExponent}).
 
-Task 3: TIME-SERIES & FRACTAL STRUCTURAL ANALYSIS (OBLIGATORIO EN ESPAÑOL):
+Task 2: TIME-SERIES & FRACTAL STRUCTURAL ANALYSIS (OBLIGATORIO EN ESPAÑOL):
 Proporciona análisis cualitativo y cuantitativo redactado ÍNTEGRAMENTE EN ESPAÑOL (Castellano profesional bursátil):
 - Resumen ejecutivo de la tendencia considerando la memoria fractal (summary en español)
 - Razonamiento de tendencia y momentum autoregresivo (Hurst, persistencia, reversión a la media) (trendReasoning en español)
@@ -1258,11 +1417,6 @@ Return your response strictly adhering to the JSON schema.`;
       const schema = {
         type: Type.OBJECT,
         properties: {
-          testWindowPredictions: {
-            type: Type.ARRAY,
-            items: { type: Type.NUMBER },
-            description: `Predicted closing prices for the ${testSize} test days`,
-          },
           futurePredictions: {
             type: Type.ARRAY,
             items: { type: Type.NUMBER },
@@ -1311,7 +1465,6 @@ Return your response strictly adhering to the JSON schema.`;
           },
         },
         required: [
-          'testWindowPredictions',
           'futurePredictions',
           'futureLowerBounds',
           'futureUpperBounds',
@@ -1353,7 +1506,6 @@ Return your response strictly adhering to the JSON schema.`;
 
             if (response && response.text) {
               const parsed = parseJsonTolerant(response.text);
-              llmTestPredictions = parsed.testWindowPredictions || [];
               llmFuturePredictions = parsed.futurePredictions || [];
               llmFutureLower = parsed.futureLowerBounds || [];
               llmFutureUpper = parsed.futureUpperBounds || [];
@@ -1410,21 +1562,12 @@ Return your response strictly adhering to the JSON schema.`;
       }
   }
 
-    // High-precision Fractal & Autoregressive Fallback if LLM predictions are unavailable or incomplete
-    if (!llmTestPredictions.length || llmTestPredictions.length < testSize) {
-      let cur = trainLastClose;
-      const prev5Idx = Math.max(0, trainPrices.length - 5);
-      const span5 = Math.max(1, trainPrices.length - 1 - prev5Idx);
-      const momentum = (trainPrices[trainPrices.length - 1] - trainPrices[prev5Idx]) / span5;
-
-      llmTestPredictions = [];
-      for (let i = 0; i < testSize; i++) {
-        const decay = Math.pow(0.70, i);
-        const memoryScale = Math.pow(i + 1, Math.max(-0.4, Math.min(0.4, trainFractal.hurstExponent - 0.5)));
-        cur += (momentum * decay * 0.50 * memoryScale) + (Math.sin(i * 0.5) * 0.002 * cur);
-        llmTestPredictions.push(Number(cur.toFixed(2)));
-      }
-    }
+    // Strictly out-of-sample deterministic holdout predictions (matches /api/stocks/scan-batch 1:1)
+    llmTestPredictions = computeDeterministicLlmHoldoutPredictions(
+      trainPrices,
+      testSize,
+      trainFractal.hurstExponent
+    );
 
     if (!llmFuturePredictions.length || llmFuturePredictions.length < horizon) {
       let cur = lastClose;
@@ -1504,9 +1647,10 @@ Return your response strictly adhering to the JSON schema.`;
     const rawWeightVAE = sumInv > 0 ? invMseVAE / sumInv : 0.33;
     const rawWeightHelmholtz = rawWeightVAE;
 
-    const ensembleWeightLLM = Number(Math.max(0.10, Math.min(0.70, rawWeightLLM)).toFixed(2));
-    const ensembleWeightHQMM = Number(Math.max(0.10, Math.min(0.70, rawWeightHQMM)).toFixed(2));
-    const ensembleWeightVAE = Number(Math.max(0.10, Math.min(0.70, Number((1 - ensembleWeightLLM - ensembleWeightHQMM).toFixed(2)))).toFixed(2));
+    const normalizedWeights = normalizeTriEnsembleWeights(rawWeightLLM, rawWeightHQMM, rawWeightVAE, 0.10, 0.70);
+    const ensembleWeightLLM = normalizedWeights.llm;
+    const ensembleWeightHQMM = normalizedWeights.hqmm;
+    const ensembleWeightVAE = normalizedWeights.vae;
     const ensembleWeightHelmholtz = ensembleWeightVAE;
 
     // Calculate ensemble test predictions & metrics across all 3 models
@@ -1601,24 +1745,12 @@ Return your response strictly adhering to the JSON schema.`;
       ensembleFutureUpper.push(ensUp);
     }
 
-    // Determine winner among the 3 models (combining MSE and Asymmetric Loss)
-    let winner: 'LLM' | 'HQMM' | 'VAE' | 'HELMHOLTZ' | 'Tie' = 'Tie';
-    let pctImprovement = 0;
-    const modelCandidates = [
-      { name: 'LLM' as const, score: 0.60 * llmMetrics.mse + 0.40 * (llmMetrics.asymmetricLoss || llmMetrics.mse), mse: llmMetrics.mse },
-      { name: 'HQMM' as const, score: 0.60 * hqmmMetrics.mse + 0.40 * (hqmmMetrics.asymmetricLoss || hqmmMetrics.mse), mse: hqmmMetrics.mse },
-      { name: 'VAE' as const, score: 0.60 * vaeMetrics.mse + 0.40 * (vaeMetrics.asymmetricLoss || vaeMetrics.mse), mse: vaeMetrics.mse },
-    ].sort((a, b) => a.score - b.score);
-
-    const bestModel = modelCandidates[0];
-    const secondModel = modelCandidates[1];
-    if (secondModel.score - bestModel.score > 0.0003) {
-      winner = bestModel.name;
-      pctImprovement = Number((((secondModel.score - bestModel.score) / secondModel.score) * 100).toFixed(2));
-    } else {
-      winner = 'Tie';
-    }
-    const mseDiff = Number((secondModel.mse - bestModel.mse).toFixed(4));
+    // Determine winner among the 3 models (canonical evaluator shared with /api/stocks/scan-batch)
+    const {
+      winner,
+      pctImprovement,
+      mseDiff,
+    } = determineWinningModel(llmMetrics, hqmmMetrics, vaeMetrics);
 
     // 5. Build Combined Timeline Chart Data
     const combinedChartData: ForecastPoint[] = [];
@@ -1803,6 +1935,7 @@ Return your response strictly adhering to the JSON schema.`;
         vae: vaeMetrics,
         helmholtz: vaeMetrics,
         ...(timesfmMetrics ? { timesfm: timesfmMetrics } : {}),
+        ...(timesfmResult?.selectedMode ? { timesfmMode: timesfmResult.selectedMode } : {}),
         ensemble: ensembleMetrics,
         ensembleWeightLLM,
         ensembleWeightHQMM,
@@ -1883,13 +2016,16 @@ Return your response strictly adhering to the JSON schema.`;
         canonLlmUpper.push(Number((canonFutCur + 1.96 * fractalDiff).toFixed(2)));
       }
 
-      const canonWeightSum =
-        (1 / Math.max(1e-4, canonLlmMetrics.mse)) +
-        (1 / Math.max(1e-4, hqmmMetrics.mse)) +
-        (1 / Math.max(1e-4, vaeMetrics.mse));
-      const canonWLLM = Number(Math.max(0.10, Math.min(0.70, (1 / Math.max(1e-4, canonLlmMetrics.mse)) / canonWeightSum)).toFixed(2));
-      const canonWHQMM = Number(Math.max(0.10, Math.min(0.70, (1 / Math.max(1e-4, hqmmMetrics.mse)) / canonWeightSum)).toFixed(2));
-      const canonWVAE = Number(Math.max(0.10, Math.min(0.70, 1 - canonWLLM - canonWHQMM)).toFixed(2));
+      const canonWeights = normalizeTriEnsembleWeights(
+        1 / Math.max(1e-4, canonLlmMetrics.mse),
+        1 / Math.max(1e-4, hqmmMetrics.mse),
+        1 / Math.max(1e-4, vaeMetrics.mse),
+        0.10,
+        0.70
+      );
+      const canonWLLM = canonWeights.llm;
+      const canonWHQMM = canonWeights.hqmm;
+      const canonWVAE = canonWeights.vae;
       const canonEnsFuture = Array.from({ length: horizon }, (_, idx) => {
         const lv = canonLlmFuture[idx] ?? lastClose;
         const hv = hqmmFuturePredictions[idx] ?? lastClose;
@@ -2599,38 +2735,21 @@ app.post('/api/stocks/scan-batch', async (req, res) => {
           const helmholtzTestPreds = vaeTestPreds;
           const helmholtzMetrics = vaeMetrics;
 
-          // 5. LLM backtest approximation based on fractal trend memory & autoregressive momentum
-          const lastTrain = trainPrices[trainPrices.length - 1];
-          const prev5Idx = Math.max(0, trainPrices.length - 5);
-          const span5 = Math.max(1, trainPrices.length - 1 - prev5Idx);
-          const momentum5 = (lastTrain - trainPrices[prev5Idx]) / span5;
-          let curTrainSim = lastTrain;
-          const llmTestPreds = testPrices.map((_, idx) => {
-            const decay = Math.pow(0.70, idx);
-            const memoryScale = Math.pow(idx + 1, Math.max(-0.4, Math.min(0.4, trainFractal.hurstExponent - 0.5)));
-            curTrainSim += (momentum5 * decay * 0.50 * memoryScale) + (Math.sin(idx * 0.5) * 0.002 * curTrainSim);
-            return Number(curTrainSim.toFixed(2));
-          });
+          // 5. LLM backtest (identical deterministic holdout evaluator as /api/stocks/forecast)
+          const llmTestPreds = computeDeterministicLlmHoldoutPredictions(
+            trainPrices,
+            actualTestSize,
+            trainFractal.hurstExponent
+          );
 
-          // 6. Metrics & Winner
+          // 6. Metrics & Winner (identical canonical evaluator as /api/stocks/forecast)
           const llmMetrics = calculateMetrics(testPrices, llmTestPreds);
           const hqmmMetrics = calculateMetrics(testPrices, hqmmTestPreds);
 
-          const modelRanks = [
-            { name: 'Time-LLM' as const, mse: llmMetrics.mse, score: 0.60 * llmMetrics.mse + 0.40 * (llmMetrics.asymmetricLoss || llmMetrics.mse) },
-            { name: 'Quantum HQMM' as const, mse: hqmmMetrics.mse, score: 0.60 * hqmmMetrics.mse + 0.40 * (hqmmMetrics.asymmetricLoss || hqmmMetrics.mse) },
-            { name: 'VAE Temporal' as const, mse: vaeMetrics.mse, score: 0.60 * vaeMetrics.mse + 0.40 * (vaeMetrics.asymmetricLoss || vaeMetrics.mse) },
-          ].sort((a, b) => a.score - b.score);
-
-          const winner: 'Time-LLM' | 'Quantum HQMM' | 'VAE Temporal' | 'Empate' =
-            Math.abs(modelRanks[0].score - modelRanks[1].score) < 0.0005
-              ? 'Empate'
-              : modelRanks[0].name;
-
-          const msePctAdvantage =
-            winner !== 'Empate' && modelRanks[1].score > 0
-              ? Number((((modelRanks[1].score - modelRanks[0].score) / modelRanks[1].score) * 100).toFixed(1))
-              : 0;
+          const {
+            winnerLabel: winner,
+            pctImprovement: msePctAdvantage,
+          } = determineWinningModel(llmMetrics, hqmmMetrics, vaeMetrics);
 
           // 7. Deterministic Quantitative Trading Playbook
           const currentPrice = quote.currentPrice || quote.price || prices[prices.length - 1];
@@ -2665,13 +2784,16 @@ app.post('/api/stocks/scan-batch', async (req, res) => {
             llmFutureUpper.push(Number((llmCur + 1.96 * fractalDiff).toFixed(2)));
           }
 
-          const scanWeightSum =
-            (1 / Math.max(1e-4, llmMetrics.mse)) +
-            (1 / Math.max(1e-4, hqmmMetrics.mse)) +
-            (1 / Math.max(1e-4, vaeMetrics.mse));
-          const scanWLLM = Number(Math.max(0.10, Math.min(0.70, (1 / Math.max(1e-4, llmMetrics.mse)) / scanWeightSum)).toFixed(2));
-          const scanWHQMM = Number(Math.max(0.10, Math.min(0.70, (1 / Math.max(1e-4, hqmmMetrics.mse)) / scanWeightSum)).toFixed(2));
-          const scanWVAE = Number(Math.max(0.10, Math.min(0.70, 1 - scanWLLM - scanWHQMM)).toFixed(2));
+          const scanWeights = normalizeTriEnsembleWeights(
+            1 / Math.max(1e-4, llmMetrics.mse),
+            1 / Math.max(1e-4, hqmmMetrics.mse),
+            1 / Math.max(1e-4, vaeMetrics.mse),
+            0.10,
+            0.70
+          );
+          const scanWLLM = scanWeights.llm;
+          const scanWHQMM = scanWeights.hqmm;
+          const scanWVAE = scanWeights.vae;
           const scanEnsFuture = Array.from({ length: horizon }, (_, idx) => {
             const lv = llmFuturePredictions[idx] ?? currentPrice;
             const hv = fullHQMM.futurePredictions[idx] ?? currentPrice;

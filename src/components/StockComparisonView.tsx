@@ -453,6 +453,13 @@ export const StockComparisonView: React.FC<StockComparisonViewProps> = ({
     const stopDistPctA = currentPriceA > 0 ? Math.max(0.5, Math.abs(((currentPriceA - stopA) / currentPriceA) * 100)) : 4;
     const targetDistPctA = currentPriceA > 0 ? Math.max(0.5, Math.abs(((targetA - currentPriceA) / currentPriceA) * 100)) : 5;
     const rrA = stopDistPctA > 0 ? Number((targetDistPctA / stopDistPctA).toFixed(2)) : 1.5;
+    const isBearPlaybookA = playbookA?.actionSignalType === 'bearish' || (!isBullA && pBullA < 0.45);
+    const tp1PctA = playbookA?.takeProfit1 && currentPriceA > 0
+      ? Number((Math.abs((playbookA.takeProfit1 - currentPriceA) / currentPriceA) * 100).toFixed(2))
+      : 6.5;
+    const tp1SignedPctA = isBearPlaybookA ? -tp1PctA : tp1PctA;
+    const rawPbConfA = playbookA?.confidenceScore ?? (forecastA.llmAnalysis?.confidenceScore ?? 75);
+    const playbookConfA = rawPbConfA > 0 && rawPbConfA <= 1 ? rawPbConfA : Number((rawPbConfA / 100).toFixed(2));
 
     const playbookB = forecastB.aiSynthesis?.operationalPlaybook;
     const stopB = playbookB?.stopLoss || playbookB?.turtleIntegration?.stopLoss2N || (currentPriceB * 0.95);
@@ -460,13 +467,34 @@ export const StockComparisonView: React.FC<StockComparisonViewProps> = ({
     const stopDistPctB = currentPriceB > 0 ? Math.max(0.5, Math.abs(((currentPriceB - stopB) / currentPriceB) * 100)) : 4;
     const targetDistPctB = currentPriceB > 0 ? Math.max(0.5, Math.abs(((targetB - currentPriceB) / currentPriceB) * 100)) : 5;
     const rrB = stopDistPctB > 0 ? Number((targetDistPctB / stopDistPctB).toFixed(2)) : 1.5;
+    const isBearPlaybookB = playbookB?.actionSignalType === 'bearish' || (!isBullB && pBullB < 0.45);
+    const tp1PctB = playbookB?.takeProfit1 && currentPriceB > 0
+      ? Number((Math.abs((playbookB.takeProfit1 - currentPriceB) / currentPriceB) * 100).toFixed(2))
+      : 6.5;
+    const tp1SignedPctB = isBearPlaybookB ? -tp1PctB : tp1PctB;
+    const rawPbConfB = playbookB?.confidenceScore ?? (forecastB.llmAnalysis?.confidenceScore ?? 75);
+    const playbookConfB = rawPbConfB > 0 && rawPbConfB <= 1 ? rawPbConfB : Number((rawPbConfB / 100).toFixed(2));
 
     // 4. Fractal Hurst Exponent & Temporal VAE harmony
+    const getHurstLabels = (hurst: number, isBull: boolean) => {
+      if (hurst > 0.53) {
+        return isBull
+          ? { shortLabel: 'Memoria Alcista', longLabel: 'Persistente (Tendencia alcista)' }
+          : { shortLabel: 'Memoria Bajista', longLabel: 'Persistente Bajista (Inercia a la baja)' };
+      }
+      if (hurst < 0.47) {
+        return { shortLabel: 'Reversión Media', longLabel: 'Antipersistente (Reversión)' };
+      }
+      return { shortLabel: 'Paseo Aleatorio', longLabel: 'Ruido / Paseo Aleatorio' };
+    };
+
     const hurstA = Number((forecastA.fractal?.hurstExponent ?? 0.5).toFixed(3));
+    const hurstLabelsA = getHurstLabels(hurstA, isBullA);
     const vaeRegimeA = forecastA.temporalVaeDiagnostics?.latentRegime ?? forecastA.helmholtzDiagnostics?.thermodynamicRegime;
     const isHarmonicA = vaeRegimeA ? !vaeRegimeA.includes('Shock') : true;
 
     const hurstB = Number((forecastB.fractal?.hurstExponent ?? 0.5).toFixed(3));
+    const hurstLabelsB = getHurstLabels(hurstB, isBullB);
     const vaeRegimeB = forecastB.temporalVaeDiagnostics?.latentRegime ?? forecastB.helmholtzDiagnostics?.thermodynamicRegime;
     const isHarmonicB = vaeRegimeB ? !vaeRegimeB.includes('Shock') : true;
 
@@ -605,6 +633,8 @@ export const StockComparisonView: React.FC<StockComparisonViewProps> = ({
         hurstScore: scoreHurstA,
         projRet: cleanProjRetA,
         conf: cleanConfA,
+        tp1SignedPct: tp1SignedPctA,
+        playbookConf: playbookConfA,
         pBull: pBullA,
         entropy: entropyA,
         dominantRegime: latestQA?.dominantRegime || 'Neutral',
@@ -614,6 +644,8 @@ export const StockComparisonView: React.FC<StockComparisonViewProps> = ({
         stop: stopA,
         stopDistPct: stopDistPctA,
         hurst: hurstA,
+        hurstShortLabel: hurstLabelsA.shortLabel,
+        hurstLongLabel: hurstLabelsA.longLabel,
         isHarmonic: isHarmonicA,
         sharpe: sharpeA,
         sortino: sortinoA,
@@ -630,6 +662,8 @@ export const StockComparisonView: React.FC<StockComparisonViewProps> = ({
         hurstScore: scoreHurstB,
         projRet: cleanProjRetB,
         conf: cleanConfB,
+        tp1SignedPct: tp1SignedPctB,
+        playbookConf: playbookConfB,
         pBull: pBullB,
         entropy: entropyB,
         dominantRegime: latestQB?.dominantRegime || 'Neutral',
@@ -639,6 +673,8 @@ export const StockComparisonView: React.FC<StockComparisonViewProps> = ({
         stop: stopB,
         stopDistPct: stopDistPctB,
         hurst: hurstB,
+        hurstShortLabel: hurstLabelsB.shortLabel,
+        hurstLongLabel: hurstLabelsB.longLabel,
         isHarmonic: isHarmonicB,
         sharpe: sharpeB,
         sortino: sortinoB,
@@ -1039,17 +1075,17 @@ export const StockComparisonView: React.FC<StockComparisonViewProps> = ({
                         <td className="py-2.5 text-center font-bold text-cyan-400">
                           {comparisonDiagnosis.breakdownA.vectorScore} pts
                           <span className="block text-[10px] text-slate-400 font-normal">
-                            ({comparisonDiagnosis.breakdownA.projRet >= 0 ? '+' : ''}{comparisonDiagnosis.breakdownA.projRet.toFixed(1)}% · Conf: {Math.round(comparisonDiagnosis.breakdownA.conf * 100)}%)
+                            (TP1: {comparisonDiagnosis.breakdownA.tp1SignedPct >= 0 ? '+' : ''}{comparisonDiagnosis.breakdownA.tp1SignedPct.toFixed(1)}% · Conf: {Math.round(comparisonDiagnosis.breakdownA.playbookConf * 100)}%)
                           </span>
                         </td>
                         <td className="py-2.5 text-center font-bold text-amber-400">
                           {comparisonDiagnosis.breakdownB.vectorScore} pts
                           <span className="block text-[10px] text-slate-400 font-normal">
-                            ({comparisonDiagnosis.breakdownB.projRet >= 0 ? '+' : ''}{comparisonDiagnosis.breakdownB.projRet.toFixed(1)}% · Conf: {Math.round(comparisonDiagnosis.breakdownB.conf * 100)}%)
+                            (TP1: {comparisonDiagnosis.breakdownB.tp1SignedPct >= 0 ? '+' : ''}{comparisonDiagnosis.breakdownB.tp1SignedPct.toFixed(1)}% · Conf: {Math.round(comparisonDiagnosis.breakdownB.playbookConf * 100)}%)
                           </span>
                         </td>
                         <td className="py-2.5 text-slate-300 text-[10px]">
-                          Trayectoria de precios proyectada por Time-LLM y Ensamble ponderada por intervalo de confianza.
+                          Objetivo TP1 del Playbook operativo ponderado por su confianza (fórmula canónica del Score Táctico, máx. 35 pts).
                         </td>
                       </tr>
 
@@ -1256,7 +1292,7 @@ export const StockComparisonView: React.FC<StockComparisonViewProps> = ({
                       H = {comparisonDiagnosis.breakdownA.hurst.toFixed(2)}
                     </span>
                     <span className="text-[10px] text-slate-400 truncate block">
-                      {comparisonDiagnosis.breakdownA.isBull ? 'Memoria Alcista' : 'Inercia Reversión'}
+                      {comparisonDiagnosis.breakdownA.hurstShortLabel}
                     </span>
                   </div>
                 </div>
@@ -1309,13 +1345,7 @@ export const StockComparisonView: React.FC<StockComparisonViewProps> = ({
                     </span>
                   </div>
                   <span className="text-[10px] text-slate-400 block truncate">
-                    {comparisonDiagnosis.breakdownA.hurst > 0.53
-                      ? comparisonDiagnosis.breakdownA.ret >= 0
-                        ? 'Persistente (Tendencia alcista)'
-                        : 'Persistente Bajista (Inercia a la baja)'
-                      : comparisonDiagnosis.breakdownA.hurst < 0.47
-                      ? 'Antipersistente (Reversión)'
-                      : 'Ruido / Paseo Aleatorio'}
+                    {comparisonDiagnosis.breakdownA.hurstLongLabel}
                   </span>
                 </div>
 
@@ -1470,7 +1500,7 @@ export const StockComparisonView: React.FC<StockComparisonViewProps> = ({
                       H = {comparisonDiagnosis.breakdownB.hurst.toFixed(2)}
                     </span>
                     <span className="text-[10px] text-slate-400 truncate block">
-                      {comparisonDiagnosis.breakdownB.isBull ? 'Memoria Alcista' : 'Inercia Reversión'}
+                      {comparisonDiagnosis.breakdownB.hurstShortLabel}
                     </span>
                   </div>
                 </div>
@@ -1523,13 +1553,7 @@ export const StockComparisonView: React.FC<StockComparisonViewProps> = ({
                     </span>
                   </div>
                   <span className="text-[10px] text-slate-400 block truncate">
-                    {comparisonDiagnosis.breakdownB.hurst > 0.53
-                      ? comparisonDiagnosis.breakdownB.ret >= 0
-                        ? 'Persistente (Tendencia alcista)'
-                        : 'Persistente Bajista (Inercia a la baja)'
-                      : comparisonDiagnosis.breakdownB.hurst < 0.47
-                      ? 'Antipersistente (Reversión)'
-                      : 'Ruido / Paseo Aleatorio'}
+                    {comparisonDiagnosis.breakdownB.hurstLongLabel}
                   </span>
                 </div>
 

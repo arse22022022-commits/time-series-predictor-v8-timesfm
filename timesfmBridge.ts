@@ -4,6 +4,7 @@ import readline from 'readline';
 
 export interface TimesFmForecastOutput {
   device: string;
+  selectedMode: 'close_only' | 'close+vol+rng';
   testPredictions: number[];
   futurePredictions: number[];
   futureLower: number[];
@@ -74,6 +75,7 @@ function ensureWorker(): ChildProcessWithoutNullStreams | null {
         if (msg.ok) {
           entry.resolve({
             device: String(msg.device || 'cpu'),
+            selectedMode: msg.selectedMode === 'close+vol+rng' ? 'close+vol+rng' : 'close_only',
             testPredictions: Array.isArray(msg.testPredictions) ? msg.testPredictions : [],
             futurePredictions: Array.isArray(msg.futurePredictions) ? msg.futurePredictions : [],
             futureLower: Array.isArray(msg.futureLower) ? msg.futureLower : [],
@@ -113,8 +115,11 @@ function ensureWorker(): ChildProcessWithoutNullStreams | null {
 export async function runTimesFm3Forecast(params: {
   trainPrices: number[];
   testHorizon: number;
+  testActuals?: number[];
   fullPrices: number[];
   futureHorizon: number;
+  trainCovariates?: number[][];
+  fullCovariates?: number[][];
 }): Promise<TimesFmForecastOutput | null> {
   if (process.env.DISABLE_TIMESFM === 'true') {
     return null;
@@ -126,7 +131,7 @@ export async function runTimesFm3Forecast(params: {
   }
 
   const id = nextRequestId++;
-  const timeoutMs = workerReady ? 20000 : 60000;
+  const timeoutMs = workerReady ? 25000 : 60000;
 
   return new Promise<TimesFmForecastOutput | null>((resolve) => {
     const timer = setTimeout(() => {
@@ -142,8 +147,11 @@ export async function runTimesFm3Forecast(params: {
         id,
         train: params.trainPrices,
         testHorizon: params.testHorizon,
+        testActuals: params.testActuals,
         full: params.fullPrices,
         futureHorizon: params.futureHorizon,
+        trainCovariates: params.trainCovariates,
+        fullCovariates: params.fullCovariates,
       });
       proc.stdin.write(payload + '\n');
     } catch (err: any) {

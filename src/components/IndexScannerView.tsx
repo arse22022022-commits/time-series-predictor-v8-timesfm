@@ -203,7 +203,7 @@ export const IndexScannerView: React.FC<IndexScannerViewProps> = ({
 
         {/* 2. Horizontal Index Navigation Buttons */}
         <div className="border-t border-slate-800/80 pt-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {MARKET_INDICES.map((idx) => {
               const isSelected = idx.id === selectedIndexId;
               const hasCached = (cacheByIndex[idx.id]?.length || 0) > 0;
